@@ -18,6 +18,12 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.w3c.dom.Element
+import org.w3c.dom.NodeList
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
@@ -213,6 +219,93 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     }
 }
 
+/**
+ * Copies composeResources, splitting large strings XML files into small ones. The generated
+ * accessors read each string by byte offset, so with small files the APK can store them
+ * compressed and a lookup still only inflates a few KB.
+ */
+abstract class SplitStringResourcesTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDir: DirectoryProperty
+
+    /** 0 keeps every file as it is. */
+    @get:Input
+    abstract val maxChunkBytes: Property<Int>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun split() {
+        val source = sourceDir.get().asFile
+        val output = outputDir.get().asFile
+        output.deleteRecursively()
+        output.mkdirs()
+        val limit = maxChunkBytes.get()
+        source.walkTopDown().filter { it.isFile && !it.isHidden }.forEach { file ->
+            val target = output.resolve(file.relativeTo(source))
+            target.parentFile.mkdirs()
+            val isStrings = file.parentFile.name.startsWith("values") && file.extension == "xml"
+            if (isStrings && limit > 0) splitStringsXml(file, target, limit) else file.copyTo(target)
+        }
+    }
+
+    private fun splitStringsXml(file: File, target: File, limit: Int) {
+        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
+        val chunks = mutableListOf(StringBuilder())
+        var size = 0
+        val keys = HashSet<String>()
+        for (element in root.childNodes.elements().filter { it.hasAttribute("name") }) {
+            // Compose rejects duplicates per file, so check before they can land in two files.
+            val key = element.getAttribute("name")
+            require(keys.add("${element.tagName}|$key")) { "Duplicated key '$key' in ${file.absolutePath}" }
+            val record = record(element)
+            val bytes = record.toByteArray().size
+            if (size > 0 && size + bytes > limit) {
+                chunks.add(StringBuilder())
+                size = 0
+            }
+            chunks.last().append(record)
+            size += bytes
+        }
+        chunks.forEachIndexed { index, chunk ->
+            val name = if (chunks.size == 1) {
+                target.name
+            } else {
+                "${target.nameWithoutExtension}_p${index.toString().padStart(3, '0')}.xml"
+            }
+            target.resolveSibling(name).writeText(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n$chunk</resources>\n",
+            )
+        }
+    }
+
+    /** One entry, rebuilt from exactly what the Compose converter reads: names and text. */
+    private fun record(element: Element): String {
+        val tag = element.tagName
+        val body = if (tag == "string") {
+            escape(element.textContent)
+        } else {
+            element.childNodes.elements().filter { it.tagName == "item" }.joinToString("") { item ->
+                val quantity = item.getAttribute("quantity")
+                val attribute = if (quantity.isEmpty()) "" else " quantity=\"${escape(quantity)}\""
+                "<item$attribute>${escape(item.textContent)}</item>"
+            }
+        }
+        return "<$tag name=\"${escape(element.getAttribute("name"))}\">$body</$tag>\n"
+    }
+
+    private fun NodeList.elements(): List<Element> = (0 until length).mapNotNull { item(it) as? Element }
+
+    private fun escape(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("\r", "&#13;")
+}
+
 fun readXcconfigValue(file: File, key: String): String? {
     if (!file.exists()) return null
     return file.readLines()
@@ -319,6 +412,18 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
         "0", "false", "no", "n", "off" -> false
         else -> default
     }
+
+val splitStringResources = tasks.register<SplitStringResourcesTask>("splitStringResources") {
+    sourceDir.set(layout.projectDirectory.dir("src/commonMain/composeResources"))
+    outputDir.set(layout.buildDirectory.dir("generated/split-compose-resources"))
+    // An IPA compresses whole files already, so Apple builds keep the original layout.
+    val buildsForApple = requestedGradleTasks.any { "ios" in it || "apple" in it || "xcode" in it }
+    maxChunkBytes.set(if (buildsForApple) 0 else 12 * 1024)
+}
+
+compose.resources {
+    customDirectory("commonMain", splitStringResources.flatMap { it.outputDir })
+}
 
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)

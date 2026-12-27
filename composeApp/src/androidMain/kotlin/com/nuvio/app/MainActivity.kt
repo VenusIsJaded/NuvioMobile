@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import android.content.Intent
 import android.content.res.Configuration
+import com.nuvio.app.core.ui.CachedStringResources
 import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
 import android.os.Bundle
@@ -177,7 +178,9 @@ open class MainActivity : AppCompatActivity() {
                 LocalLaunchAnimationLoading provides { loadingAnimation = it },
                 LocalLaunchIcon provides launchIcon,
             ) {
-                App()
+                CachedStringResources {
+                    App()
+                }
             }
         }
     }
