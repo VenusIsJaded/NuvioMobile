@@ -1,0 +1,97 @@
+# NOT ACTIVE from this folder. To enable it, copy this file to
+# .github/workflows/verify-android.yml (the GitHub web editor works) and turn
+# Actions on for the repository.
+name: Verify Android
+
+# Compile check, size report and unit tests for every push to main. Needs no secrets
+# and publishes nothing. APKs are signed with a throwaway key, so they cannot update
+# an installed official build.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_ARGS: >-
+    -Dorg.gradle.jvmargs=-Xmx6144m
+    -Pkotlin.daemon.jvmargs=-Xmx4096m
+    --stacktrace
+
+jobs:
+  release-apk:
+    name: Release APKs and size report
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Create a throwaway signing key
+        run: |
+          keytool -genkeypair -keystore "${RUNNER_TEMP}/ci.jks" -storepass ci-password \
+            -keypass ci-password -alias ci -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CI"
+          {
+            echo "NUVIO_RELEASE_STORE_FILE=${RUNNER_TEMP}/ci.jks"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=ci-password"
+            echo "NUVIO_RELEASE_KEY_ALIAS=ci"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=ci-password"
+          } > local.properties
+
+      - name: Build full release APKs
+        run: ./gradlew :androidApp:assembleFullRelease ${GRADLE_ARGS}
+
+      - name: Report sizes
+        run: python3 .github/scripts/apk-size-report.py androidApp/build/outputs/apk/full/release/*.apk | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk-full-release-ci-signed
+          path: androidApp/build/outputs/apk/full/release/*.apk
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping
+          path: androidApp/build/outputs/mapping/fullRelease/
+          retention-days: 14
+
+  unit-tests:
+    name: Unit tests (${{ matrix.distribution }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [full, playstore]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Run Android host tests
+        run: ./gradlew :composeApp:testAndroidHostTest -Pnuvio.android.distribution=${{ matrix.distribution }} ${GRADLE_ARGS}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results-${{ matrix.distribution }}
+          path: composeApp/build/test-results/
+          retention-days: 14
