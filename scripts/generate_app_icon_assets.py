@@ -16,7 +16,7 @@ COMPOSE_DRAWABLE = ROOT / "composeApp/src/commonMain/composeResources/drawable"
 SPLASH_ANIMATION = ROOT / "composeApp/src/commonMain/composeResources/files/splash.json"
 IOS_ASSETS = ROOT / "iosApp/iosApp/Assets.xcassets"
 PREVIEW_BOARD = ROOT / "build/app-icon-full-catalogue.png"
-WORDMARK_SOURCE = COMPOSE_DRAWABLE / "app_logo_wordmark.png"
+WORDMARK_SOURCE = ROOT / "scripts/art/app_logo_wordmark.webp"
 FONT = Path("/System/Library/Fonts/SFNS.ttf")
 
 ALL_VARIANTS = [
@@ -139,7 +139,7 @@ def colorway(key: str) -> dict:
 def launch_icon(key: str) -> Image.Image:
     icon_dp = 288
     symbol_dp = 220
-    with Image.open(COMPOSE_DRAWABLE / "launch_symbol.png") as source:
+    with Image.open(COMPOSE_DRAWABLE / "launch_symbol.webp") as source:
         symbol = source.convert("RGBA")
     if key != "original":
         symbol = recolor(symbol, colorway(key))
@@ -268,8 +268,8 @@ def remove_retired_assets() -> None:
     for key, _, ios_name, _ in ALL_VARIANTS:
         if key in SHORTLIST_KEYS:
             continue
-        (COMPOSE_DRAWABLE / f"app_icon_{key}.png").unlink(missing_ok=True)
-        (COMPOSE_DRAWABLE / f"app_logo_wordmark_{key}.png").unlink(missing_ok=True)
+        (COMPOSE_DRAWABLE / f"app_icon_{key}.webp").unlink(missing_ok=True)
+        (COMPOSE_DRAWABLE / f"app_logo_wordmark_{key}.webp").unlink(missing_ok=True)
         (ANDROID_SPLASH / f"ic_splash_logo_{key}.webp").unlink(missing_ok=True)
         SPLASH_ANIMATION.with_name(f"splash_{key}.json").unlink(missing_ok=True)
         (ANDROID_RES / "mipmap-anydpi-v26" / f"ic_launcher_{key}.xml").unlink(
@@ -356,16 +356,8 @@ def generate() -> None:
             encoding="utf-8",
         )
 
-        resized(black, 256).save(
-            COMPOSE_DRAWABLE / f"app_icon_{key}.png",
-            "PNG",
-            optimize=True,
-        )
-        wordmark_for(transparent).save(
-            COMPOSE_DRAWABLE / f"app_logo_wordmark_{key}.png",
-            "PNG",
-            optimize=True,
-        )
+        save_webp(resized(black, 256), COMPOSE_DRAWABLE / f"app_icon_{key}.webp")
+        save_webp(wordmark_for(transparent), COMPOSE_DRAWABLE / f"app_logo_wordmark_{key}.webp")
 
         icon_set = IOS_ASSETS / f"{ios_name}.appiconset"
         icon_set.mkdir(parents=True, exist_ok=True)
