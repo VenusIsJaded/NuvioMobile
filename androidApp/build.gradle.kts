@@ -54,6 +54,10 @@ android {
     namespace = "com.nuvio.android"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     compileSdkMinor = libs.versions.android.compileSdkMinor.get().toInt()
+    // Without an installed NDK the release build silently packages every native library
+    // unstripped (libc++_shared.so alone carried 8 MB of debug data). Same version the
+    // Usenet engine is built with, and preinstalled on GitHub's Ubuntu runners.
+    ndkVersion = "29.0.14206865"
 
     signingConfigs {
         create("release") {
