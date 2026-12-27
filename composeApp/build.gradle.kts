@@ -358,7 +358,7 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
         val aar = outputFile.get().asFile
         aar.parentFile.mkdirs()
         val partial = File(aar.path + ".part")
-        val url = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar")
+        val url = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-static-link-onnxruntime-${version.get()}.aar")
         try {
             url.toURL().openConnection().apply {
                 connectTimeout = 30_000
@@ -376,9 +376,11 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
 
 // Same pinned speech runtime as NuvioTV. Download only during a build, never at
 // configuration time, and verify the upstream release before adding it to the classpath.
+// The static-link build has the same JNI API with only the parts of ONNX Runtime it uses
+// linked in, instead of shipping the whole libonnxruntime.so.
 val sherpaOnnxVersion = "1.13.8"
-val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
-val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/sherpa-onnx-$sherpaOnnxVersion.aar")
+val sherpaOnnxSha256 = "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471"
+val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/sherpa-onnx-static-$sherpaOnnxVersion.aar")
 val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("downloadAudioSyncRuntime") {
     version.set(sherpaOnnxVersion)
     sha256.set(sherpaOnnxSha256)
